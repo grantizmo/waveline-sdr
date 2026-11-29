@@ -1,0 +1,9 @@
+# Normalize line endings: store LF in the repo, check out native on Windows.
+* text=auto eol=lf
+
+# Binary types that must never be line-ending converted.
+*.png binary
+*.jpg binary
+*.wav binary
+*.cs16 binary
+*.pem binary

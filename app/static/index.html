@@ -1,0 +1,593 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0d09">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Waveline SDR</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 16h5l3-9 5 18 4-13 3 4h8' fill='none' stroke='%239bbd4a' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css?v=20261127h">
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 32 32"><path d="M2 16h5l3-9 5 18 4-13 3 4h8"/></svg>waveline</div>
+  <nav id="nav">
+    <button data-view="radio" class="active">Radio</button>
+    <button data-view="scan">Scan</button>
+    <button data-view="auto">Auto scan</button>
+    <button data-view="data">Data</button>
+    <button data-view="adsb">ADS-B</button>
+    <button data-view="gps">GPS</button>
+    <button data-view="rec">Recordings</button>
+    <button data-view="settings">Settings</button>
+  </nav>
+  <div class="status"><span id="dev">connecting…</span><i id="dot"></i></div>
+</header>
+
+<div id="banner" hidden></div>
+<div id="pwwarn" hidden>You're still using the default login (admin / admin). <a href="#" id="pwwarn-go">Change it in Settings</a></div>
+
+<!-- ============================== RADIO ============================== -->
+<section id="v-radio" class="view active">
+  <div class="bar radiobar">
+    <div class="freq" id="freq" title="Scroll on a digit to tune · click to type"></div>
+    <div class="seg" id="modes"></div>
+    <select id="bw" title="Filter bandwidth"></select>
+    <div class="spacer"></div>
+    <div class="sq" title="Squelch: audio opens when the signal is above this level">
+      <span>Squelch</span>
+      <div class="meter"><div id="lvl"></div><div id="sqmark"></div></div>
+      <input type="range" id="squelch" min="-120" max="-10" step="1">
+      <b id="lvltxt">—</b>
+    </div>
+    <div class="grp">
+      <button id="audio" class="btn" title="Start/stop audio in this browser">▶ Audio</button>
+      <input type="range" id="vol" min="0" max="1.5" step="0.01" value="0.8" title="Volume">
+    </div>
+    <button id="rec" class="btn rec" title="Record what you hear"><i></i><span>Rec</span></button>
+    <button id="gear" class="btn icon" title="Receiver settings">⚙</button>
+  </div>
+
+  <div class="body">
+    <div class="scope" id="scope">
+      <canvas id="spec"></canvas>
+      <div class="wfwrap"><canvas id="wf"></canvas><div id="pass"></div></div>
+      <div class="hint" id="hint">click to tune · wheel to zoom · drag to pan · [ ] next/prev channel</div>
+      <div class="zoombtns"><button class="btn icon" onclick="scopeZoom(true)" title="Zoom in">+</button><button class="btn icon" onclick="scopeZoom(false)" title="Zoom out">−</button></div>
+    </div>
+
+    <aside class="side">
+      <div class="tabs"><button data-side="lists" class="active">Lists</button><button data-side="bm">Bookmarks</button></div>
+      <div class="pane active" id="p-lists">
+        <select id="ls-pick" class="wide"></select>
+        <div class="chhead">
+          <span><b id="ls-count">0</b> channels</span>
+          <span class="spacer"></span>
+          <button class="btn icon" id="ls-prev" title="Previous channel ( [ or PgUp )">‹</button>
+          <button class="btn icon" id="ls-next" title="Next channel ( ] or PgDn )">›</button>
+          <button class="btn tiny" data-exp="radiolist" title="Save this list as TXT, CSV or PDF">Export</button>
+        </div>
+        <input type="search" id="ls-filter" class="wide" placeholder="Filter…">
+        <ul class="list ch" id="ls-items"></ul>
+        <p class="muted pane-note">Lists come from the Scan page: run a scan, then save it.</p>
+      </div>
+      <div class="pane" id="p-bm">
+        <div class="row tight"><button class="btn" id="bm-add" style="flex:1">+ Bookmark this frequency</button>
+          <button class="btn" data-exp="bookmarks" title="Save the bookmarks as TXT, CSV or PDF">Export</button></div>
+        <ul class="list" id="bmlist"></ul>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============================== SCAN ============================== -->
+<section id="v-scan" class="view">
+  <div class="scanbar">
+    <button class="btn primary" id="sc-all">Scan everything</button>
+    <div class="grp"><select id="sc-preset"></select><button class="btn" id="sc-go">Scan band</button></div>
+    <button class="btn" id="sc-custom-t">Custom range…</button>
+    <div class="spacer"></div>
+    <label class="fld" title="How far above the noise floor a signal must be to count">Sensitivity <input type="range" id="sc-thr" min="4" max="25" step="1" value="10"> <b id="sc-thrv">10 dB</b></label>
+    <label class="chk" title="Repeat the sweep and keep adding channels as they come on the air"><input type="checkbox" id="sc-rep"> Keep watching</label>
+  </div>
+  <div class="customrow" id="sc-custom" hidden>
+    <label>Start <input id="sc-start" type="number" step="0.001" value="400"> MHz</label>
+    <label>Stop <input id="sc-stop-f" type="number" step="0.001" value="470"> MHz</label>
+    <label title="0 = find any signal; otherwise check fixed channels at this spacing">Step <input id="sc-step" type="number" step="0.25" value="0"> kHz</label>
+    <label>Mode <select id="sc-mode"></select></label>
+    <button class="btn primary" id="sc-range">Scan range</button>
+    <span class="muted">Step 0 finds any signal; a step checks fixed channels.</span>
+  </div>
+
+  <div class="scanwrap">
+    <div class="scanleft">
+      <div class="card statuscard">
+        <div class="st-top">
+          <span class="pill" id="sc-state">idle</span>
+          <span class="st-title" id="sc-what">Ready</span>
+          <span class="spacer"></span>
+          <span class="st-big" id="sc-pct"></span>
+          <button class="btn" id="sc-stop" disabled>Stop</button>
+        </div>
+        <div class="pbar big"><i id="sc-pbar"></i></div>
+        <div class="st-line" id="sc-line">Pick a band, or scan everything from 0.5 MHz to 1.7 GHz.</div>
+        <canvas id="sc-over" title="Each tick is a signal found; click one to listen"></canvas>
+        <div class="st-axis"><span id="sc-axis-lo"></span><span id="sc-range-l"></span><span id="sc-axis-hi"></span></div>
+      </div>
+
+      <div class="card grow">
+        <div class="phead">
+          <span>Results <b id="sc-rcount">0</b></span>
+          <span class="grp">
+            <input type="search" id="sc-filter" placeholder="Filter…">
+            <button class="btn tiny" id="sc-watchres" title="Keep cycling these channels and catch anything that transmits">Auto scan these</button>
+            <button class="btn tiny" data-exp="scan" title="Save these results as TXT, CSV or PDF">Export</button>
+          </span>
+        </div>
+        <div class="scroll">
+          <table class="tbl" id="sc-tbl">
+            <thead><tr><th data-k="freq">Frequency</th><th data-k="name">What</th><th data-k="mode">Mode</th><th data-k="snr">Strength</th><th data-k="hits">Seen</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <aside class="scanright">
+      <div class="card">
+        <div class="phead"><span>Save results</span></div>
+        <div class="pad">
+          <input type="text" id="sc-name" placeholder="List name, e.g. Home – full sweep">
+          <div class="row tight">
+            <select id="sc-src"><option value="run">This scan</option><option value="channels">All found channels</option></select>
+            <button class="btn" id="sc-save">Save</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="phead"><span>Saved lists</span></div>
+        <ul class="list lists" id="sc-lists"></ul>
+      </div>
+      <div class="card grow">
+        <div class="phead"><span>Activity log</span>
+          <span><label class="chk" title="Log every window, not just ones with signals"><input type="checkbox" id="sc-quiet"> all windows</label>
+          <button class="btn tiny" id="sc-clearlog">Clear</button></span></div>
+        <div class="log" id="sc-log"></div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============================== AUTO SCAN ============================== -->
+<section id="v-auto" class="view">
+  <div class="scanbar">
+    <label class="fld">Scan <select id="au-src"></select></label>
+    <span class="grp" id="au-range" hidden>
+      <input id="au-start" type="number" step="0.001" value="462.55" title="Start MHz"> –
+      <input id="au-stop" type="number" step="0.001" value="462.725" title="Stop MHz"> MHz
+      <label class="fld">step <input id="au-step" type="number" step="0.25" value="25" title="Channel spacing (kHz)"> kHz</label>
+      <select id="au-mode" title="Demodulation"></select>
+    </span>
+    <label class="fld" title="How long each tuning step is watched before switching to the next">Switch every
+      <select id="au-int">
+        <option value="64">64 ms (fastest)</option><option value="100">100 ms</option><option value="250">250 ms</option>
+        <option value="500">0.5 s</option><option value="1000">1 s</option><option value="2000">2 s</option>
+        <option value="5000">5 s</option><option value="10000">10 s</option></select></label>
+    <label class="fld" title="Keep listening this long after a transmission ends (catches replies)">Hang
+      <select id="au-hang"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option><option>30</option></select> s</label>
+    <label class="fld" title="How far above the noise a signal must be">Sensitivity <input type="range" id="au-snr" min="4" max="25" step="1" value="10"> <b id="au-snrv">10 dB</b></label>
+    <div class="spacer"></div>
+    <button class="btn primary" id="au-go">Start auto scan</button>
+  </div>
+  <div class="customrow">
+    <label class="chk"><input type="checkbox" id="au-ra" checked> Record audio</label>
+    <label class="chk" title="Keep the raw signal so it can be identified or decoded later (e.g. once you have a key)"><input type="checkbox" id="au-ri" checked> Record I/Q</label>
+    <label class="chk" title="Run the signal checker on every recorded hit"><input type="checkbox" id="au-id" checked> Identify each hit</label>
+    <label class="fld" title="Stop holding a channel that never goes quiet (e.g. broadcast) and ignore it for a minute">Max hold
+      <select id="au-max"><option value="0">off</option><option value="10">10 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option></select></label>
+    <div class="spacer"></div>
+    <button class="btn" id="au-listen">▶ Listen</button>
+  </div>
+
+  <div class="scanwrap">
+    <div class="scanleft">
+      <div class="card statuscard">
+        <div class="st-top">
+          <span class="pill" id="au-state">idle</span>
+          <span class="st-title" id="au-title">Auto scan</span>
+          <span class="spacer"></span>
+          <span class="st-big" id="au-timer"></span>
+          <button class="btn" id="au-skip" disabled title="Ignore this channel until the scan is restarted">Skip</button>
+        </div>
+        <div class="st-line" id="au-line">Pick what to scan and press Start. It keeps cycling until you stop it, so it catches channels that only transmit now and then.</div>
+        <canvas id="au-spec"></canvas>
+      </div>
+      <div class="card grow">
+        <div class="phead"><span>Hits <b id="au-count">0</b></span><span class="grp"><button class="btn tiny" data-exp="hits" title="Save the hits as TXT, CSV or PDF">Export</button><button class="btn tiny" id="au-clear">Clear view</button></span></div>
+        <div class="scroll">
+          <table class="tbl" id="au-tbl">
+            <thead><tr><th>Time</th><th>Frequency</th><th>Channel</th><th>Length</th><th>Peak</th><th>Signal</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== DATA ============================== -->
+<section id="v-data" class="view">
+  <div class="scanbar">
+    <div class="grp"><select id="dt-dec"></select></div>
+    <label class="fld">Frequency <input id="dt-freq" type="number" step="0.0001"> MHz</label>
+    <select id="dt-preset"><option value="">Presets…</option></select>
+    <label class="fld" id="dt-sstvmode-l" hidden>Mode <select id="dt-sstvmode"><option>NFM</option><option>USB</option><option>LSB</option><option>AM</option></select></label>
+    <span class="grp" id="dt-mesh" hidden>
+      <select id="mx-region" title="LoRa region"></select>
+      <select id="mx-preset" title="Modem preset"></select>
+      <input id="mx-chan" type="text" placeholder="Channel name" title="Primary channel name. Blank = the preset's name (e.g. LongFast). Meshtastic hashes it to pick the frequency slot.">
+      <label class="fld" title="Frequency slot, 0 = automatic from the channel name">Slot <input id="mx-slot" type="number" min="0" value="0"></label>
+    </span>
+    <span class="grp" id="dt-dmr" hidden>
+      <label class="fld" title="Only show this DMR color code (other systems on the same frequency are hidden)">CC <select id="dm-cc"></select></label>
+      <select id="dm-ktype" title="Encryption type"></select>
+      <input id="dm-key" type="password" placeholder="Key" title="Key for the selected encryption type">
+    </span>
+    <label class="fld">Gain <select id="dt-gain"></select></label>
+    <button class="btn primary" id="dt-go">Decode</button>
+    <div class="spacer"></div>
+    <button class="btn" id="dt-audio" title="Listen to the audio being decoded">▶ Listen</button>
+  </div>
+  <div class="scanwrap">
+    <div class="scanleft">
+      <div class="card statuscard">
+        <div class="st-top">
+          <span class="pill" id="dt-state">idle</span>
+          <span class="st-title" id="dt-title">Data decoders</span>
+          <span class="spacer"></span>
+          <span class="muted" id="dt-stats"></span>
+        </div>
+        <div class="st-line" id="dt-hint"></div>
+        <canvas id="dt-spec"></canvas>
+      </div>
+      <div class="card grow" id="dt-now">
+        <div class="phead"><span id="dt-now-h">Now</span>
+          <span class="grp">
+            <span class="muted" id="dt-now-s"></span>
+            <span class="seg" id="dt-meshview" hidden><button data-v="nodes" class="active">Nodes</button><button data-v="map">Map</button></span>
+            <button class="btn tiny" id="dt-forget" hidden title="Forget all Meshtastic nodes and their positions">Forget nodes</button>
+            <button class="btn tiny" id="dt-nodexp" data-exp="meshnodes" hidden title="Save the node list as TXT, CSV or PDF">Export</button>
+            <button class="btn icon fs-btn" id="dt-expand" title="Full screen (Esc to close)">⤢</button>
+          </span>
+        </div>
+        <div class="scroll pad" id="dt-now-body"></div>
+        <div class="map" id="dt-map" hidden></div>
+      </div>
+    </div>
+    <aside class="scanright wide">
+      <div class="card" id="dt-keys" hidden>
+        <div class="phead"><span>Channel keys</span><span class="muted">AES-128 / AES-256</span></div>
+        <div class="pad">
+          <ul class="list keys" id="mk-list"></ul>
+          <div class="row tight">
+            <input id="mk-name" type="text" placeholder="Channel name" style="flex:0 0 120px">
+            <input id="mk-key" type="password" placeholder="Key (base64 from the Meshtastic app)">
+          </div>
+          <div class="row tight">
+            <button class="btn" id="mk-gen" title="Create a new random AES-256 key (for setting up your own private channel)">Generate AES-256 key</button>
+            <button class="btn primary" id="mk-add">Add key</button>
+          </div>
+          <p class="muted pane-note">The public default key (AQ==) is always tried. Keys are kept on this device in data/config.json.</p>
+        </div>
+      </div>
+      <div class="card grow" id="dt-deccard">
+        <div class="phead"><span>Decoded <b id="dt-count">0</b> <span class="muted dt-taphint">· tap one to open</span></span>
+          <span class="grp">
+            <input type="search" id="dt-filter" placeholder="Filter…" title="Show only items containing this text">
+            <button class="btn tiny" data-exp="decoded" title="Save the decoded list as TXT, CSV or PDF">Export</button>
+            <button class="btn tiny" id="dt-clear">Clear</button>
+            <button class="btn icon fs-btn" id="dt-decexp" title="Enlarge the decoded list (Esc to close)">⤢</button>
+          </span></div>
+        <div class="feed" id="dt-feed"></div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============================== ADS-B ============================== -->
+<section id="v-adsb" class="view">
+  <div class="bar">
+    <div class="stat"><b id="a-count">0</b><span>aircraft</span></div>
+    <div class="stat"><b id="a-pos">0</b><span>with position</span></div>
+    <div class="stat"><b id="a-rate">0</b><span>msg/s</span></div>
+    <div class="stat"><b id="a-range">—</b><span>max range nm</span></div>
+    <div class="spacer"></div>
+    <div class="seg" id="a-view"><button data-v="map" class="active">Map</button><button data-v="radar">Radar</button></div>
+    <span class="grp a-loc">
+      <label class="fld">Lat <input id="st-lat" type="number" step="0.0001" placeholder="receiver"></label>
+      <label class="fld">Lon <input id="st-lon" type="number" step="0.0001" placeholder="receiver"></label>
+      <button class="btn" id="st-save">Set</button>
+      <button class="btn icon" id="st-geo" title="Use this device's location">⌖</button>
+    </span>
+    <label class="fld">Gain <select id="a-gain"></select></label>
+    <button class="btn" data-exp="aircraft" title="Save the aircraft list as TXT, CSV or PDF">Export</button>
+  </div>
+  <div class="body">
+    <div class="scope">
+      <div class="map" id="a-map"></div>
+      <canvas id="radar" hidden></canvas><div class="hint" id="a-hint" hidden>wheel to zoom</div>
+    </div>
+    <aside class="side wide">
+      <table class="tbl" id="a-tbl">
+        <thead><tr><th>Flight</th><th>Hex</th><th>Alt ft</th><th>Spd kt</th><th>Hdg</th><th>Dist</th><th>RSSI</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="empty" id="a-empty">Waiting for aircraft… (1090 MHz antenna recommended)</div>
+    </aside>
+  </div>
+</section>
+
+<!-- ============================== GPS ============================== -->
+<section id="v-gps" class="view">
+  <div class="bar">
+    <span class="pill" id="g-status">starting</span>
+    <div class="stat"><b id="g-count">0</b><span id="g-count-l">tracked</span></div>
+    <div class="stat"><b id="g-used">—</b><span>in fix</span></div>
+    <div class="stat"><b id="g-time">—</b><span id="g-time-l">running</span></div>
+    <div class="spacer"></div>
+    <div class="seg" id="g-engine"><button data-v="fix">Position fix</button><button data-v="acq">Quick sky check</button></div>
+    <label class="chk"><input type="checkbox" id="g-bias"> Bias-T</label>
+    <label class="fld">Gain <select id="g-gain"></select></label>
+  </div>
+  <div class="body col">
+    <div class="gpstop">
+      <div class="fixcard" id="g-fixcard">
+        <div class="lbl">Position</div>
+        <div class="coords" id="g-coords">—</div>
+        <div class="kv" id="g-kv"></div>
+        <button class="btn" id="g-use" disabled>Use as receiver location</button>
+        <div class="hintline" id="g-hint"></div>
+      </div>
+      <canvas id="g-sky" title="Sky view (from the receiver's satellite list)"></canvas>
+    </div>
+    <div class="bars" id="g-bars"></div>
+    <div class="gpsfoot">
+      <table class="tbl" id="g-tbl">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+      <p class="note" id="g-note"></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== RECORDINGS ============================== -->
+<section id="v-rec" class="view">
+  <div class="bar pagebar">
+    <div class="seg" id="r-tabs"><button data-r="audio" class="active">Audio</button><button data-r="iq">I/Q captures</button></div>
+    <div class="stat"><b id="r-count">0</b><span id="r-count-l">recordings</span></div>
+    <div class="spacer"></div>
+    <button class="btn" id="r-delsel" disabled>Delete selected</button>
+    <button class="btn" id="r-delall" title="Delete every recording in this tab">Delete all</button>
+    <button class="btn" data-exp="recordings" title="Save this list as TXT, CSV or PDF">Export</button>
+    <button class="btn" id="r-refresh">Refresh</button>
+  </div>
+  <div class="page">
+    <div class="card grow" id="r-audio">
+      <div class="scroll">
+        <table class="tbl big" id="r-tbl">
+          <thead><tr><th class="cb"><input type="checkbox" id="r-all" title="Select all"></th><th>Frequency</th><th>Mode</th><th>Recorded</th><th>Length</th><th>Size</th><th>Signal</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty" id="r-empty">No recordings yet. Press Rec on the Radio tab, or turn on recording in Auto scan.</div>
+      </div>
+    </div>
+    <div class="card grow" id="r-iq" hidden>
+      <div class="scroll">
+        <table class="tbl big" id="iq-tbl">
+          <thead><tr><th class="cb"><input type="checkbox" id="iq-all" title="Select all"></th><th>Recorded</th><th>Frequency</th><th>From</th><th>Length</th><th>Size</th><th>Signal</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty" id="iq-empty">No I/Q captures yet. Rec on the Radio tab keeps I/Q too, and Auto scan can record it for every hit.</div>
+      </div>
+    </div>
+    <p class="muted list-hint">Click a recording to open it: play it, see what kind of signal it is, and decode it.</p>
+  </div>
+</section>
+
+<!-- ============================== ONE RECORDING ============================== -->
+<section id="v-item" class="view">
+  <div class="bar pagebar">
+    <button class="btn" id="it-back">‹ Recordings</button>
+    <div class="it-head">
+      <div class="it-title" id="iq-title">Recording</div>
+      <div class="muted" id="it-sub"></div>
+    </div>
+    <div class="spacer"></div>
+    <a class="btn" id="it-dl" href="#" download>Download</a>
+    <button class="btn" id="it-del">Delete</button>
+  </div>
+  <div class="page item">
+    <div class="card">
+      <div class="phead"><span>Playback</span>
+        <span class="grp" id="it-listen-as" hidden>
+          <span class="muted">Listen as</span><select id="it-mode"></select>
+          <button class="btn tiny" id="it-demod">Make audio</button>
+        </span>
+      </div>
+      <div class="player">
+        <div class="spec-wrap" id="it-spec-wrap" title="Click to jump to that point">
+          <img id="it-spec" alt="">
+          <div class="playhead" id="it-head"></div>
+          <div class="spec-msg" id="it-spec-msg"></div>
+        </div>
+        <div class="pctl">
+          <button class="btn primary round" id="it-play" title="Play / pause (space)">▶</button>
+          <span class="ptime" id="it-time">0:00 / 0:00</span>
+          <div class="spacer"></div>
+          <label class="fld">Speed <select id="it-rate"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+          <label class="chk"><input type="checkbox" id="it-loop"> Loop</label>
+          <label class="fld">Volume <input type="range" id="it-vol" min="0" max="1" step="0.01" value="0.9"></label>
+        </div>
+        <audio id="it-audio" preload="auto"></audio>
+        <div class="muted" id="it-noaudio" hidden>No audio yet for this I/Q capture. Choose how to listen (NFM, AM, WFM…) and press “Make audio”.</div>
+      </div>
+    </div>
+
+    <div class="item-grid">
+      <div class="card">
+        <div class="phead"><span>What is it?</span><button class="btn tiny" id="iq-analyze">Identify again</button></div>
+        <div class="pad" id="iq-report"></div>
+      </div>
+      <div class="card">
+        <div class="phead"><span>Decode</span></div>
+        <div class="pad">
+          <div class="row tight"><select id="iq-kind"></select><button class="btn primary" id="iq-run">Decode</button></div>
+          <div class="iq-opts" id="iq-o-audio"><label class="fld">Mode <select id="iq-mode"></select></label></div>
+          <div class="iq-opts" id="iq-o-mesh">
+            <label class="fld">Preset <select id="iq-preset"></select></label>
+            <input id="iq-mchan" type="text" class="wide" placeholder="Channel name (for a private key)">
+            <input id="iq-mkey" type="password" class="wide" placeholder="Channel key, base64 (saved keys are tried too)">
+          </div>
+          <div class="iq-opts" id="iq-o-dmr">
+            <select id="iq-dtype" class="wide"></select>
+            <input id="iq-dkey" type="password" class="wide" placeholder="Key (hex)">
+          </div>
+          <details class="keygen">
+            <summary>Generate a new AES-256 key</summary>
+            <label class="kg">Base64 (Meshtastic) <span class="grp"><input id="kg-b64" type="text" readonly><button class="btn tiny" data-copy="kg-b64">Copy</button></span></label>
+            <label class="kg">Hex (DMR AES) <span class="grp"><input id="kg-hex" type="text" readonly><button class="btn tiny" data-copy="kg-hex">Copy</button></span></label>
+            <div class="row tight">
+              <button class="btn tiny" id="kg-gen">Generate</button>
+              <button class="btn tiny" id="kg-mesh">Use for Meshtastic</button>
+              <button class="btn tiny" id="kg-dmr">Use for DMR</button>
+            </div>
+            <p class="muted pane-note">For setting up your own private channels. Generated in your browser; nothing is sent anywhere.</p>
+          </details>
+        </div>
+      </div>
+    </div>
+
+    <div class="card grow">
+      <div class="phead"><span>Results</span><button class="btn tiny" data-exp="itemresults" title="Save the decoded results as TXT, CSV or PDF">Export</button></div>
+      <div class="pad results" id="iq-job"><div class="muted">Run Identify or a decoder to see results here.</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== SETTINGS ============================== -->
+<section id="v-settings" class="view">
+  <div class="page settings">
+    <div class="set-grid">
+      <div class="card">
+        <div class="phead"><span>Account</span><button class="btn tiny" id="ac-logout">Sign out</button></div>
+        <div class="pad form">
+          <p class="muted">One login protects the whole app. Signed in as <b id="ac-user">—</b>.</p>
+          <label>Username <input type="text" id="ac-name" autocomplete="username" autocapitalize="none"></label>
+          <label>New password <input type="password" id="ac-new" autocomplete="new-password" placeholder="leave blank to keep"></label>
+          <label>Repeat new password <input type="password" id="ac-new2" autocomplete="new-password"></label>
+          <label>Current password <input type="password" id="ac-cur" autocomplete="current-password"></label>
+          <div class="row tight"><span class="spacer"></span><button class="btn primary" id="ac-save">Save</button></div>
+          <p class="muted">Changing the password signs out every other browser.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="phead"><span>HTTPS certificate</span><span class="pill" id="tls-pill">—</span></div>
+        <div class="pad form">
+          <dl class="kvs" id="tls-info"></dl>
+          <label>Certificate (PEM, server cert first, then any chain)
+            <input type="file" id="tls-certf" accept=".pem,.crt,.cer,.txt">
+            <textarea id="tls-cert" rows="4" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
+          <label>Private key (PEM, no passphrase)
+            <input type="file" id="tls-keyf" accept=".pem,.key,.txt">
+            <textarea id="tls-key" rows="4" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label>
+          <div class="row tight">
+            <button class="btn" id="tls-reset" title="Replace the certificate with a new self-signed one">Use self-signed</button>
+            <span class="spacer"></span>
+            <button class="btn primary" id="tls-save">Install certificate</button>
+          </div>
+          <p class="muted">The new certificate is used for new connections right away; reload the page to see it.
+            The self-signed certificate makes browsers warn once; your own certificate (e.g. from your CA or Let's Encrypt) avoids that.</p>
+        </div>
+      </div>
+
+      <div class="card span2">
+        <div class="phead"><span>Offline maps</span><span class="muted" id="mp-usage"></span></div>
+        <div class="pad">
+          <div class="mp-top">
+            <label class="fld">Map style <select id="mp-src"></select></label>
+            <input type="text" id="mp-url" placeholder="https://tiles.example.com/{z}/{x}/{y}.png" hidden>
+            <label class="chk" title="Never fetch tiles from the internet; only show what has been downloaded or viewed before"><input type="checkbox" id="mp-off"> Offline only</label>
+          </div>
+          <div class="mp-wrap">
+            <div class="map" id="mp-map"></div>
+            <div class="mp-side">
+              <p class="muted">Every map tile you look at is kept. To prepare for no internet, frame the area on the map and download it.</p>
+              <label class="fld">Name <input type="text" id="mp-name" placeholder="e.g. Home county"></label>
+              <label class="fld">Zoom <select id="mp-zmin"></select> to <select id="mp-zmax"></select></label>
+              <div class="st-line" id="mp-est">—</div>
+              <div class="row tight"><button class="btn primary" id="mp-dl">Download this area</button><button class="btn" id="mp-cancel" hidden>Cancel</button></div>
+              <div class="pbar big" id="mp-pbar" hidden><i></i></div>
+              <div class="st-line" id="mp-prog"></div>
+              <h5 class="mp-h">Downloaded areas</h5>
+              <ul class="list lists" id="mp-areas"></ul>
+              <button class="btn tiny" id="mp-clear">Delete all map tiles</button>
+              <p class="muted" id="mp-note"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="phead"><span>Receiver location</span></div>
+        <div class="pad form">
+          <p class="muted">Used for aircraft distance and range rings, and to centre the maps.</p>
+          <div class="row tight">
+            <input type="number" id="set-lat" step="0.0001" placeholder="Latitude">
+            <input type="number" id="set-lon" step="0.0001" placeholder="Longitude">
+          </div>
+          <div class="row tight"><button class="btn" id="set-geo">Use this device's location</button><span class="spacer"></span><button class="btn primary" id="set-loc">Save</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- big view of one decoded item -->
+<div class="modal" id="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><span id="md-title"></span><span class="spacer"></span><button class="btn icon" id="md-close" title="Close (Esc)">✕</button></div>
+    <div class="modal-body" id="md-body"></div>
+  </div>
+</div>
+
+<!-- settings popover -->
+<div class="pop" id="settings" hidden>
+  <h4>Receiver</h4>
+  <label>Gain <select id="gain"></select></label>
+  <label>Tuning step <select id="step">
+    <option value="100">100 Hz</option><option value="1000">1 kHz</option><option value="5000">5 kHz</option>
+    <option value="6250">6.25 kHz</option><option value="12500" selected>12.5 kHz</option><option value="25000">25 kHz</option>
+    <option value="100000">100 kHz</option></select></label>
+  <label class="chk" title="The Rec button also keeps the raw signal for identification / decoding later"><input type="checkbox" id="reciq"> Record I/Q with audio</label>
+  <label>Sample rate <select id="rate"></select></label>
+  <label>FFT size <select id="fft"></select></label>
+  <label>PPM correction <input id="ppm" type="number" step="1"></label>
+  <label>HF direct sampling <select id="direct"><option value="0">Off</option><option value="1">I branch</option><option value="2">Q branch</option></select></label>
+  <label class="chk"><input type="checkbox" id="biast"> Bias-T</label>
+  <h4>Display</h4>
+  <label class="chk"><input type="checkbox" id="autorange" checked> Auto range</label>
+  <label>Floor dB <input id="dbmin" type="range" min="-130" max="-30" value="-100"></label>
+  <label>Ceiling dB <input id="dbmax" type="range" min="-90" max="0" value="-40"></label>
+</div>
+
+<div id="toast"></div>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="app.js?v=20261127h"></script>
+</body>
+</html>

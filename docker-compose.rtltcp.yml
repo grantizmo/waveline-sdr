@@ -1,0 +1,8 @@
+# Use with: docker compose -f docker-compose.yml -f docker-compose.rtltcp.yml up -d
+# Drops USB passthrough and points the app at an rtl_tcp server (default: the Docker host).
+services:
+  waveline:
+    devices: !reset []
+    device_cgroup_rules: !reset []
+    environment:
+      - RTL_TCP=${RTL_TCP:-host.docker.internal:1234}

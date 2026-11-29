@@ -1,0 +1,32 @@
+services:
+  waveline:
+    build: .
+    image: waveline-sdr:latest
+    container_name: waveline
+    restart: unless-stopped
+    init: true              # tiny init as PID 1: reaps finished decoder processes so none are left as zombies
+    ports:
+      - "8443:8443"         # https://<host>:8443  (the app)
+      - "8080:8080"         # http://<host>:8080 just redirects to HTTPS
+    # Pass the USB bus through so the dongle can be (re)plugged while running.
+    devices:
+      - /dev/bus/usb:/dev/bus/usb
+    device_cgroup_rules:
+      - "c 189:* rmw"
+    volumes:
+      - ./data:/data          # config.json + recordings/
+    environment:
+      - TZ=${TZ:-UTC}
+      - START_MODE=radio      # radio | adsb | gps
+      # Use a network dongle instead of USB, e.g. RTL_TCP=host.docker.internal:1234 (set in .env)
+      - RTL_TCP=${RTL_TCP:-}
+      # TLS=0 serves plain HTTP on 8080 instead (only behind your own HTTPS reverse proxy)
+      - TLS=${TLS:-1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # GPS_RATE=2048000 / GPS_CHANNELS=8 if your Pi keeps up (defaults on ARM: 1.2 MS/s, 6 channels)
+    mem_limit: 1536m
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }

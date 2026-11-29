@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0d09">
+<title>Sign in · Waveline SDR</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 16h5l3-9 5 18 4-13 3 4h8' fill='none' stroke='%239bbd4a' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css?v=20261127d">
+</head>
+<body class="login-body">
+<form class="login" id="f" autocomplete="on">
+  <div class="brand"><svg viewBox="0 0 32 32"><path d="M2 16h5l3-9 5 18 4-13 3 4h8"/></svg>waveline</div>
+  <label>Username <input id="u" name="username" type="text" autocomplete="username" autocapitalize="none" required autofocus></label>
+  <label>Password <input id="p" name="password" type="password" autocomplete="current-password" required></label>
+  <button class="btn primary" type="submit">Sign in</button>
+  <div class="login-err" id="err"></div>
+</form>
+<script>
+document.getElementById('f').onsubmit = async (e) => {
+  e.preventDefault();
+  const err = document.getElementById('err'); err.textContent = '';
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user: document.getElementById('u').value, password: document.getElementById('p').value }) })
+    .catch(() => null);
+  if (r && r.ok) { location.replace('/'); return; }
+  err.textContent = r ? ((await r.json().catch(() => ({}))).detail || 'Sign-in failed') : 'Server not reachable';
+};
+</script>
+</body>
+</html>
